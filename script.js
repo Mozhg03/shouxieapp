@@ -3,46 +3,83 @@
 
   // ===== State =====
   const state = {
+    mode: 'signature',        // 'signature' | 'longtext'
     color: '#1a1a1a',
     size: 4,
     isDrawing: false,
-    lastX: 0,
-    lastY: 0,
     hasDrawn: false,
-    // 用于平滑绘制
     points: [],
+    showGuide: true,
+    lineSpacing: 36,          // 稿纸行距 (CSS px)
+    longTextPageCount: 4,     // 长文模式画布高度 = 可视区高度 × 此倍数
   };
 
   // ===== DOM =====
   const canvas = document.getElementById('signatureCanvas');
   const ctx = canvas.getContext('2d');
+  const canvasWrapper = document.getElementById('canvasWrapper');
   const placeholder = document.getElementById('placeholder');
   const guideLine = document.getElementById('guideLine');
+  const ruledBg = document.getElementById('ruledBg');
   const guideToggleBtn = document.getElementById('guideToggleBtn');
   const undoBtn = document.getElementById('undoBtn');
   const clearBtn = document.getElementById('clearBtn');
   const exportBtn = document.getElementById('exportBtn');
   const toast = document.getElementById('toast');
+  const modeBtns = document.querySelectorAll('.mode-btn');
+  const scrollControls = document.getElementById('scrollControls');
+  const scrollUpBtn = document.getElementById('scrollUpBtn');
+  const scrollDownBtn = document.getElementById('scrollDownBtn');
+  const scrollIndicator = document.getElementById('scrollIndicator');
 
-  // ===== Guide Line Toggle =====
-  let showGuide = true;
+  let dpr = 1;
+  let wrapperW = 0;
+  let wrapperH = 0;
 
-  guideToggleBtn.addEventListener('click', function () {
-    showGuide = !showGuide;
-    guideLine.classList.toggle('hidden', !showGuide);
-    this.classList.toggle('active-tool', showGuide);
+  // ===== 模式切换 =====
+  function setMode(mode) {
+    state.mode = mode;
+    modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+
+    // 切换画布尺寸
+    resizeCanvas();
+
+    // 切换滚动
+    canvasWrapper.classList.toggle('scrollable', mode === 'longtext');
+    scrollControls.classList.toggle('visible', mode === 'longtext');
+
+    // 切换参考线/稿纸
+    const isLong = mode === 'longtext';
+    guideLine.classList.toggle('hidden', isLong || !state.showGuide);
+    guideToggleBtn.classList.toggle('active-tool', state.showGuide && !isLong);
+    ruledBg.classList.toggle('visible', isLong);
+
+    // 长文模式下 guide toggle 用于切换稿纸显示
+    if (isLong) {
+      guideToggleBtn.classList.toggle('active-tool', state.showGuide);
+    }
+
+    // 更新 placeholder 提示
+    placeholder.textContent = mode === 'signature' ? '请在此处签名' : '请在稿纸上书写';
+
+    updateScrollIndicator();
+  }
+
+  modeBtns.forEach(btn => {
+    btn.addEventListener('click', function () {
+      setMode(this.dataset.mode);
+    });
   });
 
   // ===== Canvas 尺寸自适应 =====
-  let dpr = 1;
-
   function resizeCanvas() {
-    const wrapper = canvas.parentElement;
-    const rect = wrapper.getBoundingClientRect();
+    const rect = canvasWrapper.getBoundingClientRect();
     dpr = window.devicePixelRatio || 1;
+    wrapperW = rect.width;
+    wrapperH = rect.height;
 
-    const w = rect.width;
-    const h = rect.height;
+    const w = wrapperW;
+    const h = state.mode === 'longtext' ? wrapperH * state.longTextPageCount : wrapperH;
 
     canvas.width = w * dpr;
     canvas.height = h * dpr;
@@ -57,6 +94,10 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    // 稿纸背景高度同步
+    ruledBg.style.height = h + 'px';
+    ruledBg.style.backgroundSize = '100% ' + state.lineSpacing + 'px';
+
     // 重绘历史
     redrawHistory();
   }
@@ -68,14 +109,13 @@
   function saveState() {
     if (!state.hasDrawn) return;
     history.push(canvas.toDataURL());
-    if (history.length > MAX_HISTORY) {
-      history.shift();
-    }
+    const max = state.mode === 'longtext' ? 20 : 50;
+    while (history.length > max) history.shift();
   }
 
   function redrawHistory() {
+    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
     if (history.length === 0) {
-      ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
       state.hasDrawn = false;
       updatePlaceholder();
       return;
@@ -90,32 +130,103 @@
     img.src = history[history.length - 1];
   }
 
-  // ===== Placeholder =====
+  // ===== Placeholder & Guide =====
   function updatePlaceholder() {
     placeholder.classList.toggle('hidden', state.hasDrawn);
   }
 
-  // ===== Drawing — 触摸 / 鼠标统一接口 =====
+  // ===== 参考线/稿纸切换 =====
+  guideToggleBtn.addEventListener('click', function () {
+    state.showGuide = !state.showGuide;
+    if (state.mode === 'signature') {
+      guideLine.classList.toggle('hidden', !state.showGuide);
+      this.classList.toggle('active-tool', state.showGuide);
+    } else {
+      ruledBg.classList.toggle('visible', state.showGuide);
+      this.classList.toggle('active-tool', state.showGuide);
+    }
+  });
+
+  // ===== 滚动控制 =====
+  function updateScrollIndicator() {
+    const maxScroll = canvasWrapper.scrollHeight - canvasWrapper.clientHeight;
+    const pct = maxScroll > 0
+      ? Math.round((canvasWrapper.scrollTop / maxScroll) * 100)
+      : 0;
+    scrollIndicator.textContent = pct + '%';
+  }
+
+  scrollUpBtn.addEventListener('click', function () {
+    const h = canvasWrapper.clientHeight * 0.8;
+    canvasWrapper.scrollTop = Math.max(0, canvasWrapper.scrollTop - h);
+  });
+
+  scrollDownBtn.addEventListener('click', function () {
+    const h = canvasWrapper.clientHeight * 0.8;
+    canvasWrapper.scrollTop = Math.min(
+      canvasWrapper.scrollHeight - canvasWrapper.clientHeight,
+      canvasWrapper.scrollTop + h
+    );
+  });
+
+  canvasWrapper.addEventListener('scroll', updateScrollIndicator);
+
+  // 长按连续滚动
+  let scrollInterval = null;
+  [scrollUpBtn, scrollDownBtn].forEach(btn => {
+    btn.addEventListener('mousedown', startHoldScroll);
+    btn.addEventListener('mouseup', stopHoldScroll);
+    btn.addEventListener('mouseleave', stopHoldScroll);
+    btn.addEventListener('touchstart', startHoldScroll, { passive: true });
+    btn.addEventListener('touchend', stopHoldScroll);
+    btn.addEventListener('touchcancel', stopHoldScroll);
+  });
+
+  function startHoldScroll(e) {
+    const isUp = e.currentTarget === scrollUpBtn;
+    const step = 8;
+    stopHoldScroll();
+    scrollInterval = setInterval(() => {
+      if (isUp) {
+        canvasWrapper.scrollTop = Math.max(0, canvasWrapper.scrollTop - step);
+      } else {
+        canvasWrapper.scrollTop = Math.min(
+          canvasWrapper.scrollHeight - canvasWrapper.clientHeight,
+          canvasWrapper.scrollTop + step
+        );
+      }
+    }, 30);
+  }
+
+  function stopHoldScroll() {
+    if (scrollInterval) {
+      clearInterval(scrollInterval);
+      scrollInterval = null;
+    }
+  }
+
+  // ===== Drawing — 触摸 / 鼠标 =====
   function getPos(e) {
     const rect = canvas.getBoundingClientRect();
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    // 长文模式下画布有滚动偏移
+    const scrollTop = state.mode === 'longtext' ? canvasWrapper.scrollTop : 0;
     return {
       x: clientX - rect.left,
-      y: clientY - rect.top,
+      y: clientY - rect.top + scrollTop,
     };
   }
 
   function startDraw(e) {
+    // 排除鼠标右键
+    if (e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
     const pos = getPos(e);
     state.isDrawing = true;
-    state.lastX = pos.x;
-    state.lastY = pos.y;
     state.points = [pos];
 
-    // 开始书写时自动隐藏参考线
-    guideLine.classList.add('hidden');
+    // 长文模式开始书写时自动隐藏稿纸（保留横线背景，但告诉用户）
   }
 
   function draw(e) {
@@ -133,7 +244,6 @@
     // 用二次贝塞尔曲线平滑连接
     const len = state.points.length;
     if (len === 2) {
-      // 只有两个点时画直线
       ctx.beginPath();
       ctx.moveTo(state.points[0].x, state.points[0].y);
       ctx.lineTo(pos.x, pos.y);
@@ -142,20 +252,30 @@
       const p0 = state.points[len - 3];
       const p1 = state.points[len - 2];
       const p2 = state.points[len - 1];
-      const mid1 = {
-        x: (p0.x + p1.x) / 2,
-        y: (p0.y + p1.y) / 2,
-      };
       ctx.beginPath();
-      ctx.moveTo(mid1.x, mid1.y);
+      ctx.moveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
       ctx.quadraticCurveTo(p1.x, p1.y, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
       ctx.stroke();
     }
 
-    state.lastX = pos.x;
-    state.lastY = pos.y;
     state.hasDrawn = true;
     updatePlaceholder();
+
+    // ===== 长文模式自动滚屏 =====
+    if (state.mode === 'longtext') {
+      const st = canvasWrapper.scrollTop;
+      const vh = canvasWrapper.clientHeight;
+      const threshold = 60;
+
+      // 笔尖超出可视区底部 → 向下滚动
+      if (pos.y > st + vh - threshold) {
+        canvasWrapper.scrollTop = pos.y - vh + threshold + 20;
+      }
+      // 笔尖超出可视区顶部 → 向上滚动
+      if (pos.y < st + threshold) {
+        canvasWrapper.scrollTop = Math.max(0, pos.y - threshold);
+      }
+    }
   }
 
   function endDraw(e) {
@@ -163,33 +283,37 @@
     if (!state.isDrawing) return;
     state.isDrawing = false;
 
-    // 保存快照用于撤销
     if (state.hasDrawn) {
       saveState();
     }
   }
 
   // ===== 事件绑定 =====
-  // 触摸事件
   canvas.addEventListener('touchstart', startDraw, { passive: false });
   canvas.addEventListener('touchmove', draw, { passive: false });
   canvas.addEventListener('touchend', endDraw, { passive: false });
   canvas.addEventListener('touchcancel', endDraw, { passive: false });
 
-  // 鼠标事件（PC 调试）
   canvas.addEventListener('mousedown', startDraw);
   canvas.addEventListener('mousemove', draw);
   canvas.addEventListener('mouseup', endDraw);
   canvas.addEventListener('mouseleave', endDraw);
 
+  // 阻止长文模式下的 canvas 滚动穿透
+  canvas.addEventListener('wheel', function (e) {
+    if (state.mode === 'longtext') {
+      canvasWrapper.scrollTop += e.deltaY;
+    }
+    e.preventDefault();
+  }, { passive: false });
+
   // ===== 颜色选择 =====
   const colorBtns = document.querySelectorAll('.color-btn');
   colorBtns.forEach((btn) => {
     btn.addEventListener('click', function () {
-      colorBtns.forEach((b) => b.classList.remove('active'));
+      colorBtns.forEach(b => b.classList.remove('active'));
       this.classList.add('active');
       state.color = this.dataset.color;
-      ctx.strokeStyle = state.color;
     });
   });
 
@@ -197,10 +321,9 @@
   const sizeBtns = document.querySelectorAll('.size-btn');
   sizeBtns.forEach((btn) => {
     btn.addEventListener('click', function () {
-      sizeBtns.forEach((b) => b.classList.remove('active'));
+      sizeBtns.forEach(b => b.classList.remove('active'));
       this.classList.add('active');
       state.size = parseInt(this.dataset.size, 10);
-      ctx.lineWidth = state.size;
     });
   });
 
@@ -220,15 +343,19 @@
     ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
     state.hasDrawn = false;
     updatePlaceholder();
-    // 清除时恢复参考线
-    guideLine.classList.toggle('hidden', !showGuide);
+
+    if (state.mode === 'signature') {
+      guideLine.classList.toggle('hidden', !state.showGuide);
+    } else {
+      ruledBg.classList.toggle('visible', state.showGuide);
+    }
     showToast('已清除');
   });
 
   // ===== 导出 PNG（透明背景） =====
   exportBtn.addEventListener('click', function () {
     if (!state.hasDrawn) {
-      showToast('请先书写签名');
+      showToast('请先书写内容');
       return;
     }
 
@@ -250,13 +377,12 @@
       }
     }
 
-    // 如果没找到内容（安全兜底）
     if (maxX < minX || maxY < minY) {
       showToast('未检测到有效笔迹');
       return;
     }
 
-    // 加一些内边距 (20px at dpr scale)
+    // 加内边距
     const pad = 20 * dpr;
     const cropW = maxX - minX + pad * 2;
     const cropH = maxY - minY + pad * 2;
@@ -269,22 +395,23 @@
     exportCanvas.height = cropH;
     const ectx = exportCanvas.getContext('2d');
 
-    // 透明背景 — 不填充任何内容
     ectx.drawImage(
       canvas,
       cropX, cropY, cropW, cropH,
       0, 0, cropW, cropH
     );
 
-    // 生成数据 URL 并下载
+    // 下载
+    const prefix = state.mode === 'longtext' ? 'handwrite_' : 'signature_';
     const link = document.createElement('a');
-    link.download = 'signature_' + Date.now() + '.png';
+    link.download = prefix + Date.now() + '.png';
     link.href = exportCanvas.toDataURL('image/png');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
-    showToast('✅ 签名已保存为 PNG');
+    const msg = state.mode === 'longtext' ? '✅ 手写内容已保存为 PNG' : '✅ 签名已保存为 PNG';
+    showToast(msg);
   });
 
   // ===== Toast =====
@@ -306,8 +433,9 @@
     resizeTimer = setTimeout(resizeCanvas, 200);
   });
 
-  // 初始化
+  // ===== 初始化 =====
   resizeCanvas();
+  updateScrollIndicator();
 
   // ===== 键盘快捷键 =====
   document.addEventListener('keydown', function (e) {

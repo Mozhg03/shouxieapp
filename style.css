@@ -16,6 +16,9 @@
   --shadow: 0 1px 3px rgba(0,0,0,.08);
   --radius: 12px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ruled-line: 36px;  /* 稿纸行距 */
+  --ruled-color: #d1d5db;
+  --margin-color: #fca5a5;
 }
 
 html, body {
@@ -44,25 +47,60 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 8px 12px;
   background: var(--card-bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  gap: 8px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .app-title {
-  font-size: 17px;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- Mode Toggle ---- */
+.mode-toggle {
+  display: flex;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-btn {
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all .15s;
+}
+.mode-btn.active {
+  background: var(--card-bg);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0,0,0,.1);
   font-weight: 600;
 }
 
 .header-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border: none;
   background: var(--bg);
   border-radius: 50%;
@@ -72,6 +110,7 @@ header {
   cursor: pointer;
   color: var(--text);
   transition: background .15s;
+  flex-shrink: 0;
 }
 .icon-btn:active { background: var(--border); }
 .icon-btn.active-tool {
@@ -83,8 +122,9 @@ header {
 main {
   flex: 1;
   display: flex;
-  padding: 12px;
+  padding: 8px;
   min-height: 0;
+  gap: 6px;
 }
 
 .canvas-wrapper {
@@ -97,12 +137,23 @@ main {
   touch-action: none;
 }
 
+.canvas-wrapper.scrollable {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
 #signatureCanvas {
   display: block;
   width: 100%;
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+}
+
+.canvas-wrapper.scrollable #signatureCanvas {
+  height: auto;
+  min-height: 100%;
 }
 
 .placeholder {
@@ -132,31 +183,102 @@ main {
 }
 .guide-line.hidden { opacity: 0; }
 
-@media (prefers-color-scheme: dark) {
-  .guide-line { background: #52525b; }
+/* ===== 稿纸背景（长文模式，CSS 生成横线） ===== */
+.ruled-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s;
+}
+.ruled-bg.visible { opacity: 1; }
+
+/* 使用 repeating 线性渐变生成横线 + 左边距红线 */
+.ruled-bg::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background-image:
+    /* 左边距红线 */
+    linear-gradient(to right, transparent 30px, var(--margin-color) 30px, var(--margin-color) 32px, transparent 32px),
+    /* 横线 */
+    repeating-linear-gradient(
+      to bottom,
+      transparent,
+      transparent calc(var(--ruled-line) - 1px),
+      var(--ruled-color) calc(var(--ruled-line) - 1px),
+      var(--ruled-color) var(--ruled-line)
+    );
+  background-position: 0 12px;
+  background-size: 100% var(--ruled-line);
+  pointer-events: none;
+}
+
+/* ===== 滚动控制（长文模式） ===== */
+.scroll-controls {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 32px;
+  flex-shrink: 0;
+}
+.scroll-controls.visible { display: flex; }
+
+.scroll-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: var(--card-bg);
+  border-radius: 50%;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: all .15s;
+  flex-shrink: 0;
+}
+.scroll-btn:active {
+  background: var(--primary-light);
+  color: var(--primary);
+  transform: scale(.92);
+}
+
+.scroll-indicator {
+  font-size: 10px;
+  color: var(--text-secondary);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-weight: 500;
 }
 
 /* ===== Footer Toolbar ===== */
 footer {
   flex-shrink: 0;
-  padding: 12px 12px calc(12px + var(--safe-bottom));
+  padding: 10px 12px calc(10px + var(--safe-bottom));
   background: var(--card-bg);
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
-.tool-row {
+.toolbar-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
 }
 
 .tool-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   flex: 1;
 }
 
@@ -173,8 +295,8 @@ footer {
 }
 
 .color-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: 2.5px solid transparent;
   cursor: pointer;
@@ -190,11 +312,11 @@ footer {
 /* Size picker */
 .size-picker {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .size-btn {
-  padding: 4px 10px;
+  padding: 4px 9px;
   border: 1.5px solid var(--border);
   background: var(--card-bg);
   border-radius: 8px;
@@ -217,12 +339,12 @@ footer {
   align-items: center;
   justify-content: center;
   width: 100%;
-  padding: 12px;
+  padding: 11px;
   border: none;
   background: var(--primary);
   color: #fff;
   border-radius: 10px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   transition: background .15s, transform .1s;
@@ -265,7 +387,10 @@ footer {
     --border: #2c2c2e;
     --primary-light: #1a2a4a;
     --shadow: 0 1px 3px rgba(0,0,0,.3);
+    --ruled-color: #3f3f46;
+    --margin-color: #7f1d1d;
   }
   .color-btn { box-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .placeholder { color: #48484a; }
+  .mode-btn.active { background: #2c2c2e; }
 }
